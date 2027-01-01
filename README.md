@@ -52,11 +52,11 @@
 
 ## About The Project
 
-[![Taste Profile listing excluded playlists][product-screenshot]](https://support.spotify.com/us/article/exclude-playlists-or-tracks-from-your-taste-profile/)
+[![Taste Profile showing included and excluded playlists side by side][product-screenshot]](https://support.spotify.com/us/article/exclude-playlists-or-tracks-from-your-taste-profile/)
 
-**Taste Profile** is a Spicetify custom app that gives you a centralized way to manage which playlists and tracks are excluded from your Spotify taste profile.
+**Taste Profile** shows which playlists and tracks you’ve excluded from your Spotify taste profile. Use **Exclude** or **Restore** to move an item between lists.
 
-Spotify uses your listening activity to personalize recommendations and experiences such as Discover Weekly, Wrapped, and Blend. Taste Profile makes it easier to control which music contributes to those experiences without navigating through individual playlist menus.
+Spotify uses your listening history to personalize Discover Weekly, Wrapped and Blend.
 
 **Key features:**
 
@@ -65,11 +65,11 @@ Spotify uses your listening activity to personalize recommendations and experien
 - **Bulk actions:** Exclude or restore multiple playlists at once.
 - **Search and filtering:** Quickly find playlists and tracks, filter by exclusion status, and organize results.
 - **Flexible layouts:** Switch between **Compact** and **List**. The choice is remembered and applies to the open list.
-- **Spotify-native experience:** A clean interface designed to blend seamlessly into Spotify through Spicetify.
+- **Split view:** Compare exclusions and restore items without switching pages.
 
 Whether you use playlists for discovering new music, background listening, or organizing different genres, Taste Profile helps you keep your Spotify recommendations aligned with your actual musical preferences.
 
-Excluding a playlist only affects listens from that playlist; excluding a track affects that song everywhere. Removing a playlist exclusion does not remove separately excluded tracks. Only playlists currently in your library are listed. Excluded tracks stay listed until you remove their exclusion (Spotify only stores exclusions — there is no “all not-excluded tracks” view).
+A playlist exclusion only affects plays from that playlist. A track exclusion applies everywhere. Restoring a playlist keeps individual track exclusions in place. Taste Profile only lists playlists in your library.
 
 The same setting in Spotify's playlist or track menu:
 
@@ -90,7 +90,7 @@ npm run typecheck
 npm run test
 ```
 
-Published Marketplace repo: [GZHN/taste-profile](https://github.com/GZHN/taste-profile). Workspace copy (if developing in the monorepo): `apps/taste-profile` in [spicetify-custom-apps](https://github.com/GZHN/spicetify-custom-apps).
+Build from `apps/taste-profile` in [spicetify-custom-apps](https://github.com/GZHN/spicetify-custom-apps). The build uses the shared styles in `packages/ui`. The [public release repository](https://github.com/GZHN/taste-profile) includes the compiled app in `dist/`.
 
 ```bash
 npm install
@@ -115,23 +115,23 @@ npm run build-local    # → dist/
 
 ### Publish an update
 
-From this package (expects a clone at `GitHub/taste-profile` next to the monorepo). Bump `package.json` `"version"`, update [`CHANGELOG.md`](CHANGELOG.md), then sync (`src/version.ts` is regenerated on build).
+From this package. Bump `package.json` `"version"`, update [`CHANGELOG.md`](CHANGELOG.md), then publish (`src/version.ts` is regenerated on build). The public remote is [`release.json`](release.json). The same command publishes any app, extension, or theme in this monorepo: it clones the public repo into a temporary directory, mirrors the package, pushes `main`, and deletes that directory.
 
 ```bash
-# Windows (default npm script) — mirrors the package into the release clone
-npm run sync-release
-# or build + copy + commit + push in one go:
 npm run sync-release -- -Push -Message "Release vX.Y.Z"
-
-# macOS / Linux — copies a fixed set of package files (not a full mirror)
-npm run sync-release:sh
-# or:
+# macOS / Linux
 npm run sync-release:sh -- --push -m "Release vX.Y.Z"
 ```
 
-The PowerShell script (`scripts/sync-release.ps1`) robocopy-mirrors the package (excluding `node_modules` / `.git`). The shell script (`scripts/sync-release.sh`) copies a fixed allowlist (`src`, `dist`, `assets`, `scripts`, `README.md`, `CHANGELOG.md`, manifests, and package metadata). Prefer the Windows script when both environments are available so the release clone stays a full mirror.
+Omit `-Push` / `--push` to leave the temporary clone in place and print the staged diff. Pass `-ReleaseDir` / `--release-dir` to reuse a checkout you already have; that folder is left in place. A leftover local folder at `GitHub/taste-profile` is from the previous workflow and is safe to delete.
 
-Then open a GitHub release (`gh release create vX.Y.Z` in the release repo) and paste the matching `CHANGELOG.md` section. Marketplace reads `main`, so a push with updated `dist/` is enough for install scripts.
+Then open a GitHub release and paste the matching `CHANGELOG.md` section:
+
+```bash
+gh release create vX.Y.Z --repo GZHN/taste-profile --title "vX.Y.Z" --notes "paste the changelog section"
+```
+
+Marketplace reads `main`, so a push with updated `dist/` is enough for install scripts.
 
 Root `manifest.json` is for [Marketplace](https://github.com/spicetify/marketplace/wiki/Publishing-to-Marketplace) (topic `spicetify-apps`).
 
@@ -156,14 +156,8 @@ From a clone with a built `dist/`, run `.\scripts\install.ps1` or `sh scripts/in
 
 #### Manual
 
-1. Clone the repo and build
-   ```bash
-   git clone https://github.com/GZHN/taste-profile.git
-   cd taste-profile
-   npm install
-   npm run build-local
-   ```
-2. Copy the contents of `dist/` into a folder named `taste-profile` under your Spicetify custom apps directory.
+1. Download and extract the [public repository archive](https://github.com/GZHN/taste-profile/archive/refs/heads/main.zip). Open `taste-profile-main/dist/`.
+2. Copy `index.js`, `manifest.json` and `style.css` into a folder named `taste-profile` under your Spicetify custom apps directory.
 
    | Platform      | Path                                           |
    | ------------- | ---------------------------------------------- |
@@ -175,7 +169,7 @@ From a clone with a built `dist/`, run `.\scripts\install.ps1` or `sh scripts/in
    spicetify config custom_apps taste-profile
    spicetify apply
    ```
-4. Open **Taste Profile** from the sidebar.
+4. Open **Taste Profile** in Spotify.
 
 ### Uninstall
 
@@ -192,15 +186,16 @@ spicetify apply
 
 ## Usage
 
-- Switch the list between **Playlists** and **Tracks**. The summary, exclusion filter, search, sort, and view stay on the page
-- Filter by **All**, **Excluded**, or **Not excluded**. Spotify only returns excluded tracks, so **Not excluded** shows tracks whose exclusion you removed until you refresh
+- Open **Playlists** to see **Not excluded** and **Excluded** side by side. In narrow windows the lists stack and empty columns stay hidden.
+- Open **Tracks** to see excluded tracks. Spotify only returns exclusions. Tracks you restore remain under **Restored** until you refresh.
+- Choose **Both lists** or filter by status. Each list shows the number of matching items.
 - Search playlists by name, folder, or owner — or tracks by name, artists, or album
 - Sort playlists by custom/library order, name, track count, or recently excluded; sort tracks by name, artist, album, or recently excluded
 - Switch **View as** Compact (no artwork, denser rows) or List (artwork + metadata). The choice applies to whichever list is open and is remembered
 - **Refresh** reloads exclusions and shows progress; last-updated time appears under the button
 - The last list, filter, search, sort, and view mode are restored the next time you open the app
-- **Exclude** or **Remove exclusion** updates the same setting as the playlist or track context menu
-- Select rows for bulk exclude / remove-exclusion actions; large batches ask for confirmation
+- **Exclude** or **Restore** updates the same setting as the playlist or track context menu
+- **Select all** selects every search result in the current filter across both lists. Confirm changes affecting 11 or more items.
 - **Undo** restores the last change
 - Click a playlist or track name to open it in Spotify
 
@@ -210,7 +205,7 @@ spicetify apply
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md) for version history. Latest: **v1.7.0**.
+See [CHANGELOG.md](CHANGELOG.md) for version history. Latest: **v1.8.0**.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 

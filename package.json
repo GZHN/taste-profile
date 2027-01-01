@@ -1,6 +1,6 @@
 {
   "name": "taste-profile",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "private": true,
   "scripts": {
     "write-version": "node ./scripts/write-version.mjs",
@@ -17,10 +17,13 @@
     "sync-release:sh": "sh ./scripts/sync-release.sh"
   },
   "license": "MIT",
+  "dependencies": {
+    "@spicetify-custom-apps/ui": "file:../../packages/ui"
+  },
   "devDependencies": {
-    "@types/react": "^19.3.0",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "spicetify-creator": "^1.0.17",
-    "typescript": "^7.0.2"
+    "typescript": "^7.1.2"
   }
 }

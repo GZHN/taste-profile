@@ -5,6 +5,15 @@ All notable changes to Taste Profile are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.8.0] - 2027-01-01
+
+### Changed
+
+- Split View shows playlists in two lists, **Not excluded** and **Excluded**. Each list shows how many items match your search. Narrow windows stack the lists and hide empty ones.
+- Use **Exclude** or **Restore** to move items between lists. **Select all** covers matches in both lists when both are visible.
+- The Tracks tab shows excluded tracks alongside tracks you’ve restored since the last refresh. Spotify only returns excluded tracks when you refresh.
+- The toolbar keeps search, sorting, status filters and the Compact and List controls together. Existing view preferences carry over.
+
 ## [1.7.0] - 2026-10-30
 
 ### Fixed
@@ -114,6 +123,7 @@ First release — list playlists excluded from your Spotify taste profile and ch
 - Exclude / include a playlist, a selection, or everything in the current view
 - Undo the last change
 
+[1.8.0]: https://github.com/GZHN/taste-profile/releases/tag/v1.8.0
 [1.7.0]: https://github.com/GZHN/taste-profile/releases/tag/v1.7.0
 [1.6.1]: https://github.com/GZHN/taste-profile/releases/tag/v1.6.1
 [1.6.0]: https://github.com/GZHN/taste-profile/releases/tag/v1.6.0

@@ -1,6 +1,6 @@
 {
   "name": "Taste Profile",
-  "description": "Take control of your Spotify taste profile. Easily manage playlist and track exclusions, individually or in bulk, directly within Spotify.",
+  "description": "See excluded playlists and tracks side by side with the items you restore. Search, select several items and undo your last change.",
   "preview": "assets/screenshots/taste-profile.png",
   "readme": "README.md",
   "branch": "main",

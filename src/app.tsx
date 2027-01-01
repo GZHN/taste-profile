@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import "@spicetify-custom-apps/ui/tokens.css";
+import "@spicetify-custom-apps/ui/styles.css";
 import "./css/app.css";
 import { APP_VERSION } from "./version";
 import { WindowedList } from "./windowed-list";
@@ -218,6 +220,21 @@ export default function App() {
   const tracksRef = useRef<TrackRow[]>([]);
   const excludedRef = useRef(excluded);
   const applying = useRef(false);
+  const rootRef = useRef<HTMLElement>(null);
+
+  // Moving a row between lists unmounts its button. Keep keyboard focus in the app.
+  function recoverFocus(uri?: string) {
+    requestAnimationFrame(() => {
+      const root = rootRef.current;
+      if (!root || document.activeElement !== document.body) return;
+      const row = uri && Array.from(root.querySelectorAll<HTMLElement>("[data-taste-uri]"))
+        .find((element) => element.dataset.tasteUri === uri);
+      const target = (row && row.querySelector<HTMLButtonElement>(".taste__btn--row")) ||
+        root.querySelector<HTMLButtonElement>(".taste__undo button") ||
+        root.querySelector<HTMLButtonElement>(".taste__tab[aria-selected=true]");
+      target?.focus();
+    });
+  }
 
   useEffect(() => {
     excludedRef.current = excluded;
@@ -428,6 +445,7 @@ export default function App() {
       );
       return;
     }
+    const hadFocus = rootRef.current?.contains(document.activeElement) && document.activeElement?.matches(":focus-visible");
     const previous = snapshotExcluded(excludedRef.current, unique);
     const stamp = Math.floor(Date.now() / 1000);
 
@@ -452,7 +470,7 @@ export default function App() {
       spice.showNotification(
         shouldExclude
           ? `Excluded ${itemCountLabel(unique)} from your taste profile.`
-          : `Removed exclusion for ${itemCountLabel(unique)}.`
+          : `Restored ${itemCountLabel(unique)}.`
       );
     } catch {
       setExcluded((current) => {
@@ -467,6 +485,7 @@ export default function App() {
     } finally {
       applying.current = false;
       setPendingUris(new Set());
+      if (hadFocus) recoverFocus(unique[0]);
     }
   }
 
@@ -478,6 +497,7 @@ export default function App() {
       spice.showNotification?.("Couldn't undo that change. Try again.", true);
       return;
     }
+    const hadFocus = rootRef.current?.contains(document.activeElement);
     const snapshot = undo;
     const { add: toExclude, remove: toRemove } = undoWrites(snapshot.previous);
     const beforeUndo = snapshotExcluded(excludedRef.current, snapshot.uris);
@@ -506,6 +526,7 @@ export default function App() {
     } finally {
       applying.current = false;
       setPendingUris(new Set());
+      if (hadFocus) recoverFocus(snapshot.uris[0]);
     }
   }
 
@@ -606,8 +627,7 @@ export default function App() {
     }));
   }, [tracks, excluded]);
 
-  const excludedPlaylistCount = playlistRows.filter((row) => row.excluded).length;
-  const notExcludedCount = playlistRows.filter((row) => !row.excluded).length;
+  const lanes = exclusionFilter === "all" ? [false, true] : [exclusionFilter === "excluded"];
   const excludedTrackCount = trackRows.filter((row) => row.excluded).length;
 
   const visiblePlaylists = playlistRows
@@ -656,14 +676,14 @@ export default function App() {
   if (!trackNeedle && exclusionFilter === "not_excluded") {
     trackEmptyTitle = "No tracks in this filter";
     trackEmptyBody =
-      "Spotify only returns tracks you've excluded. After you remove an exclusion, that track stays under Not excluded until you refresh.";
+      "Restore an excluded track to see it here until the next refresh.";
   } else if (!trackNeedle && !trackRows.some((row) => (exclusionFilter === "all" ? true : row.excluded))) {
     trackEmptyTitle = "No excluded tracks";
-    trackEmptyBody = "You don't currently have any individually excluded tracks from your taste profile.";
+    trackEmptyBody = "You haven’t excluded any tracks individually.";
   }
 
   return (
-    <section className="taste">
+    <section ref={rootRef} className="taste">
       <header className="taste__header">
         <div className="taste__title-block">
           <div className="taste__title-row">
@@ -673,9 +693,12 @@ export default function App() {
             </span>
           </div>
           <p className="taste__subtitle">
-            Take control of which playlists and tracks are excluded from your Spotify taste profile.
+            {tab === "playlists"
+              ? "Choose which playlists shape your recommendations."
+              : "Spotify lists excluded tracks. Restored tracks stay here until you refresh."}
           </p>
         </div>
+        <ProfileWave />
         <div className="taste__header-actions">
           <div className="taste__header-buttons">
             <button
@@ -708,9 +731,7 @@ export default function App() {
       {helpOpen ? (
         <div className="taste__help" id="taste-help">
           <p>
-            Taste Profile gives you a centralized way to manage which playlists and tracks are excluded from your
-            Spotify taste profile. Spotify uses your listening activity to personalize recommendations and experiences
-            such as Discover Weekly, Wrapped, and Blend.{" "}
+            Spotify uses your listening history to personalize Discover Weekly, Wrapped and Blend.{" "}
             <a
               href={SUPPORT_URL}
               target="_blank"
@@ -720,95 +741,59 @@ export default function App() {
                 window.open(SUPPORT_URL, "_blank", "noopener");
               }}
             >
-              More information
+              How Spotify uses your taste profile
             </a>
           </p>
           <p>
-            Manage exclusions individually or in bulk. Switch the list between Playlists and Tracks; the filter,
-            search, and Compact or List view stay on the page. Excluding a playlist only
-            affects listens from that playlist; excluding a track affects that song everywhere. Removing a playlist
-            exclusion does not remove separately excluded tracks.
+            Exclude a playlist to ignore plays from that playlist only. Exclude a track to ignore it everywhere.
+            Restoring a playlist keeps individual track exclusions in place. Select several items to change them together.
           </p>
         </div>
       ) : null}
 
-      <div
-        className="taste__tabs"
-        role="tablist"
-        aria-label="Taste Profile views"
-        onKeyDown={onTabListKeyDown}
-      >
-        <button
-          type="button"
-          role="tab"
-          className="taste__tab"
-          id="taste-tab-playlists"
-          aria-selected={tab === "playlists"}
-          aria-controls="taste-panel-playlists"
-          tabIndex={tab === "playlists" ? 0 : -1}
-          onClick={() => chooseTab("playlists")}
+      <div className="taste__controls">
+        <div
+          className="taste__tabs"
+          role="tablist"
+          aria-label="Taste Profile views"
+          onKeyDown={onTabListKeyDown}
         >
-          <span>Playlists</span>
-          <span className="taste__tab-count">{status === "ready" ? playlistRows.length : "–"}</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          className="taste__tab"
-          id="taste-tab-tracks"
-          aria-selected={tab === "tracks"}
-          aria-controls="taste-panel-tracks"
-          tabIndex={tab === "tracks" ? 0 : -1}
-          onClick={() => chooseTab("tracks")}
-        >
-          <span>Tracks</span>
-          <span className="taste__tab-count">{status === "ready" ? excludedTrackCount : "–"}</span>
-        </button>
-      </div>
-
-      {loading ? <Progress value={progress.value} label={progress.label} /> : null}
-
-      {status === "error" ? (
-        <div className="taste__status taste__status--error">
-          <p role="alert">{error}</p>
-          <button type="button" className="taste__btn taste__btn--primary" onClick={reloadAll}>
-            Refresh
+          <button
+            type="button"
+            role="tab"
+            className="taste__tab"
+            id="taste-tab-playlists"
+            aria-selected={tab === "playlists"}
+            aria-controls="taste-panel-playlists"
+            tabIndex={tab === "playlists" ? 0 : -1}
+            onClick={() => chooseTab("playlists")}
+          >
+            <span>Playlists</span>
+            <span className="taste__tab-count">{status === "ready" ? playlistRows.length : "–"}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            className="taste__tab"
+            id="taste-tab-tracks"
+            aria-selected={tab === "tracks"}
+            aria-controls="taste-panel-tracks"
+            tabIndex={tab === "tracks" ? 0 : -1}
+            onClick={() => chooseTab("tracks")}
+          >
+            <span>Tracks</span>
+            <span className="taste__tab-count">{status === "ready" ? excludedTrackCount : "–"}</span>
           </button>
         </div>
-      ) : null}
-
-      {status === "ready" && refreshError ? (
-        <div className="taste__status taste__status--error">
-          <p role="alert">{refreshError}</p>
-        </div>
-      ) : null}
-
-      {status === "ready" ? (
-        <div
-          role="tabpanel"
-          id={tab === "playlists" ? "taste-panel-playlists" : "taste-panel-tracks"}
-          aria-labelledby={tab === "playlists" ? "taste-tab-playlists" : "taste-tab-tracks"}
-        >
-          <div className="taste__summary" aria-label="Taste profile summary">
-            <SummaryCard tone="warn" icon={<MinusIcon />} value={excludedPlaylistCount} label="Playlists excluded" />
-            <SummaryCard tone="ok" icon={<CheckIcon />} value={notExcludedCount} label="Playlists not excluded" />
-            <SummaryCard tone="warn" icon={<MinusIcon />} value={excludedTrackCount} label="Tracks excluded" />
-          </div>
-
+        {status === "ready" && (
           <div className="taste__toolbar">
-            <div className="taste__filters" role="group" aria-label="Exclusion filter">
-              <Chip label="All" pressed={exclusionFilter === "all"} onClick={() => chooseExclusionFilter("all")} />
-              <Chip
-                label="Excluded"
-                pressed={exclusionFilter === "excluded"}
-                onClick={() => chooseExclusionFilter("excluded")}
-              />
-              <Chip
-                label="Not excluded"
-                pressed={exclusionFilter === "not_excluded"}
-                onClick={() => chooseExclusionFilter("not_excluded")}
-              />
-            </div>
+            <label className="taste__select-wrap">
+              <select aria-label="Exclusion filter" value={exclusionFilter} onChange={(event) => chooseExclusionFilter(event.target.value as ExclusionFilter)}>
+                <option value="all">Both lists</option>
+                <option value="excluded">Excluded</option>
+                <option value="not_excluded">{tab === "tracks" ? "Restored" : "Not excluded"}</option>
+              </select>
+            </label>
             <SearchField
               value={tab === "playlists" ? playlistQuery : trackQuery}
               placeholder={tab === "playlists" ? "Search playlists..." : "Search tracks, artists, or albums..."}
@@ -831,7 +816,7 @@ export default function App() {
                       setSelected(new Set());
                     }}
                   >
-                    <option value="library">Custom</option>
+                    <option value="library">Library order</option>
                     <option value="name">Name A–Z</option>
                     <option value="name-desc">Name Z–A</option>
                     <option value="tracks">Tracks ↑</option>
@@ -858,6 +843,42 @@ export default function App() {
               <ViewAsControl value={playlistDisplay} onChange={setPlaylistDisplay} />
             </div>
           </div>
+        )}
+      </div>
+
+      {loading ? <Progress value={progress.value} label={progress.label} /> : null}
+
+      {status === "error" ? (
+        <div className="taste__status taste__status--error">
+          <p role="alert">{error}</p>
+          <button type="button" className="taste__btn taste__btn--primary" onClick={reloadAll}>
+            Refresh
+          </button>
+        </div>
+      ) : null}
+
+      {status === "ready" && refreshError ? (
+        <div className="taste__status taste__status--error">
+          <p role="alert">{refreshError}</p>
+        </div>
+      ) : null}
+
+      {status === "ready" ? (
+        <div
+          role="tabpanel"
+          id={tab === "playlists" ? "taste-panel-playlists" : "taste-panel-tracks"}
+          aria-labelledby={tab === "playlists" ? "taste-tab-playlists" : "taste-tab-tracks"}
+        >
+          {visibleUris.length > 0 && (
+            <div className="taste__select-all">
+              <SelectAll
+                checked={allSelected}
+                indeterminate={partiallySelected}
+                disabled={busy}
+                onChange={() => setSelected(allSelected ? new Set() : new Set(visibleUris))}
+              />
+            </div>
+          )}
 
           {selectedVisible.length ? (
             <BulkBar
@@ -889,13 +910,13 @@ export default function App() {
                     }
                   : undefined
               }
-              secondaryLabel={selectedExcluded.length ? "Remove exclusion" : undefined}
+              secondaryLabel={selectedExcluded.length ? "Restore selected" : undefined}
               onSecondary={
                 selectedExcluded.length
                   ? () => {
                       if (
                         selectedExcluded.length >= MASS_CONFIRM_MIN &&
-                        !window.confirm(`Remove exclusion for ${itemCountLabel(selectedExcluded)}?`)
+                        !window.confirm(`Restore ${itemCountLabel(selectedExcluded)} to your taste profile?`)
                       ) {
                         return;
                       }
@@ -907,105 +928,72 @@ export default function App() {
             />
           ) : null}
 
-          {tab === "playlists" && visiblePlaylists.length ? (
-            <div
-              className={
-                playlistDisplay === "compact"
-                  ? "taste__table taste__table--playlists taste__table--compact"
-                  : "taste__table taste__table--playlists"
-              }
-            >
-              <div className="taste__table-head">
-                <SelectAll
-                  checked={allSelected}
-                  indeterminate={partiallySelected}
-                  disabled={busy}
-                  onChange={() => setSelected(allSelected ? new Set() : new Set(visibleUris))}
-                />
-                <span aria-hidden="true">Playlist</span>
-                <span className="taste__col-tracks" aria-hidden="true">
-                  Tracks
-                </span>
-                <span className="taste__col-taste" aria-hidden="true">
-                  Taste profile
-                </span>
-                <span aria-hidden="true">Action</span>
-                <span className="taste__col-more" aria-hidden="true" />
-              </div>
-              <ul className="taste__list">
-                <WindowedList
-                  items={visiblePlaylists}
-                  rowHeight={playlistDisplay === "compact" ? 38 : 64}
-                  getKey={(row) => row.uri}
-                  renderItem={(row) => (
-                    <PlaylistRowView
-                      row={row}
-                      display={playlistDisplay}
-                      pending={pendingUris.has(row.uri)}
-                      locked={busy}
-                      checked={selected.has(row.uri)}
-                      menuOpen={openMenuUri === row.uri}
-                      onToggleSelected={toggleOneSelected}
-                      onToggle={(uri, isExcluded) => void applyExclusion([uri], !isExcluded)}
-                      onMenuToggle={() => setOpenMenuUri((current) => (current === row.uri ? null : row.uri))}
-                      onMenuClose={() => setOpenMenuUri(null)}
-                    />
-                  )}
-                />
-              </ul>
+          {visibleUris.length ? (
+            <div className={playlistDisplay === "compact" ? "taste__board taste__table--compact" : "taste__board"}>
+              {lanes.map((isExcluded) => {
+                const lanePlaylists = tab === "playlists" ? visiblePlaylists.filter((row) => row.excluded === isExcluded) : [];
+                const laneTracks = tab === "tracks" ? visibleTracks.filter((row) => row.excluded === isExcluded) : [];
+                const count = lanePlaylists.length + laneTracks.length;
+                return (
+                  <section key={String(isExcluded)} className={isExcluded ? "taste__lane taste__lane--excluded" : "taste__lane"}>
+                    <LaneHeading excluded={isExcluded} tracks={tab === "tracks"} count={count} />
+                    {count === 0 ? (
+                      <p className="taste__lane-empty">
+                        {(tab === "playlists" ? playlistNeedle : trackNeedle)
+                          ? "No matches in this list."
+                          : isExcluded ? "Nothing excluded." : tab === "tracks" ? "Tracks you restore appear here until you refresh." : "All playlists are excluded."}
+                      </p>
+                    ) : (
+                      <ul className="taste__list">
+                        {tab === "playlists" ? (
+                          <WindowedList
+                            items={lanePlaylists}
+                            rowHeight={playlistDisplay === "compact" ? 38 : 64}
+                            getKey={(row) => row.uri}
+                            renderItem={(row) => (
+                              <PlaylistRowView
+                                row={row}
+                                display={playlistDisplay}
+                                pending={pendingUris.has(row.uri)}
+                                locked={busy}
+                                checked={selected.has(row.uri)}
+                                menuOpen={openMenuUri === row.uri}
+                                onToggleSelected={toggleOneSelected}
+                                onToggle={(uri, isExcluded) => void applyExclusion([uri], !isExcluded)}
+                                onMenuToggle={() => setOpenMenuUri((current) => (current === row.uri ? null : row.uri))}
+                                onMenuClose={() => setOpenMenuUri(null)}
+                              />
+                            )}
+                          />
+                        ) : (
+                          <WindowedList
+                            items={laneTracks}
+                            rowHeight={playlistDisplay === "compact" ? 38 : 64}
+                            getKey={(row) => row.uri}
+                            renderItem={(row) => (
+                              <TrackRowView
+                                row={row}
+                                display={playlistDisplay}
+                                pending={pendingUris.has(row.uri)}
+                                locked={busy}
+                                checked={selected.has(row.uri)}
+                                menuOpen={openMenuUri === row.uri}
+                                onToggleSelected={toggleOneSelected}
+                                onToggle={(uri, isExcluded) => void applyExclusion([uri], !isExcluded)}
+                                onMenuToggle={() => setOpenMenuUri((current) => (current === row.uri ? null : row.uri))}
+                                onMenuClose={() => setOpenMenuUri(null)}
+                              />
+                            )}
+                          />
+                        )}
+                      </ul>
+                    )}
+                  </section>
+                );
+              })}
             </div>
           ) : tab === "playlists" ? (
             <EmptyState title={playlistEmptyTitle} body={playlistEmptyBody} />
-          ) : visibleTracks.length ? (
-            <div
-              className={
-                playlistDisplay === "compact"
-                  ? "taste__table taste__table--tracks taste__table--compact"
-                  : "taste__table taste__table--tracks"
-              }
-            >
-              <div className="taste__table-head">
-                <SelectAll
-                  checked={allSelected}
-                  indeterminate={partiallySelected}
-                  disabled={busy}
-                  onChange={() => setSelected(allSelected ? new Set() : new Set(visibleUris))}
-                />
-                <span aria-hidden="true">Track</span>
-                <span className="taste__col-album" aria-hidden="true">
-                  Album
-                </span>
-                <span className="taste__col-duration" aria-hidden="true">
-                  Duration
-                </span>
-                <span className="taste__col-added" aria-hidden="true">
-                  Added
-                </span>
-                <span aria-hidden="true">Action</span>
-                <span className="taste__col-more" aria-hidden="true" />
-              </div>
-              <ul className="taste__list">
-                <WindowedList
-                  items={visibleTracks}
-                  rowHeight={playlistDisplay === "compact" ? 38 : 64}
-                  getKey={(row) => row.uri}
-                  renderItem={(row) => (
-                    <TrackRowView
-                      row={row}
-                      display={playlistDisplay}
-                      pending={pendingUris.has(row.uri)}
-                      locked={busy}
-                      checked={selected.has(row.uri)}
-                      menuOpen={openMenuUri === row.uri}
-                      onToggleSelected={toggleOneSelected}
-                      onToggle={(uri, isExcluded) => void applyExclusion([uri], !isExcluded)}
-                      onMenuToggle={() => setOpenMenuUri((current) => (current === row.uri ? null : row.uri))}
-                      onMenuClose={() => setOpenMenuUri(null)}
-                    />
-                  )}
-                />
-              </ul>
-            </div>
           ) : (
             <EmptyState title={trackEmptyTitle} body={trackEmptyBody} icon={<MutedNoteIcon />} />
           )}
@@ -1015,12 +1003,12 @@ export default function App() {
       {undo ? (
         <div className="taste__undo" role="status">
           <span>
-            {undo.action === "exclude" ? "Excluded" : "Removed exclusion for"} {itemCountLabel(undo.uris)}.
+            {undo.action === "exclude" ? "Excluded" : "Restored"} {itemCountLabel(undo.uris)}.
           </span>
           <button type="button" className="taste__btn taste__btn--primary" disabled={busy} onClick={() => void undoLast()}>
             Undo
           </button>
-          <button type="button" className="taste__btn" onClick={() => setUndo(null)}>
+          <button type="button" className="taste__btn" onClick={() => { setUndo(null); recoverFocus(undo.uris[0]); }}>
             Dismiss
           </button>
         </div>
@@ -1042,37 +1030,55 @@ function LastUpdated({ at }: { at: number }) {
   );
 }
 
-function SummaryCard({
-  tone,
-  icon,
-  value,
-  label,
-}: {
-  tone: "warn" | "ok";
-  icon: React.ReactNode;
-  value: number;
-  label: string;
-}) {
-  const iconClass = tone === "warn" ? "taste__stat-icon taste__stat-icon--warn" : "taste__stat-icon taste__stat-icon--ok";
+function ProfileWave() {
   return (
-    <div className="taste__stat">
-      <span className={iconClass} aria-hidden="true">
-        {icon}
-      </span>
-      <div className="taste__stat-body">
-        <p className="taste__stat-value">{value}</p>
-        <p className="taste__stat-label">{label}</p>
-      </div>
-    </div>
+    <svg className="taste__wave" viewBox="0 0 480 120" aria-hidden="true">
+      {Array.from({ length: 96 }, (_, i) => {
+        const height = 2 + Math.sin(i / 15) ** 2 * (13 + 34 * Math.abs(Math.cos(i / 6))) + 7 * Math.sin(i * 12) ** 2;
+        return (
+          <line
+            key={i}
+            x1={i * 5 + 2}
+            x2={i * 5 + 2}
+            y1={60 - height}
+            y2={60 + height}
+            stroke={i < 49 ? "var(--tp-accent)" : "var(--tp-warn)"}
+            strokeWidth={3}
+            strokeLinecap="round"
+            opacity={0.35 + 0.55 * Math.abs(Math.sin(i / 11))}
+          />
+        );
+      })}
+    </svg>
   );
 }
 
-function Chip({ label, pressed, onClick }: { label: string; pressed: boolean; onClick: () => void }) {
+function LaneHeading({ excluded, tracks, count }: { excluded: boolean; tracks: boolean; count: number }) {
+  const title = excluded ? "Excluded" : tracks ? "Restored" : "Not excluded";
+  const description = tracks
+    ? excluded ? "Excluded wherever you play these tracks." : "These tracks can shape your recommendations again."
+    : excluded ? "Listening in these playlists won’t shape your taste profile." : "Listening in these playlists can shape your taste profile.";
   return (
-    <button type="button" className="taste__chip" aria-pressed={pressed} onClick={onClick}>
-      {label}
-    </button>
+    <header className="taste__lane-heading">
+      <h2>
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d={excluded ? "M3 3l18 18M3 12h3l1-3m4 6 1 5 1-3m2-7 1-4 3 6h3" : "M2 12h3l3-9 4 18 4-14 3 5h3"} />
+        </svg>
+        {title} <span>{count}</span>
+      </h2>
+      <p>{description}</p>
+    </header>
   );
+}
+
+function MoveLabel({ excluded, pending }: { excluded: boolean; pending: boolean }) {
+  if (pending) return <>Working…</>;
+  const arrow = (
+    <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2">
+      <path d={excluded ? "M20 12H4m7-7-7 7 7 7" : "M4 12h16m-7-7 7 7-7 7"} />
+    </svg>
+  );
+  return excluded ? <>{arrow} Restore</> : <>Exclude {arrow}</>;
 }
 
 const VIEW_AS_OPTIONS: Array<{ value: PlaylistDisplay; label: string }> = [
@@ -1243,6 +1249,7 @@ function SelectAll({
         aria-label={checked ? "Deselect all" : "Select all"}
         onChange={onChange}
       />
+      {checked ? "Deselect all" : "Select all"}
     </label>
   );
 }
@@ -1426,11 +1433,12 @@ function PlaylistRowView({
   onMenuClose: () => void;
 }) {
   const compact = display === "compact";
-  const meta = [ownerLabel(row.owner), row.folder].filter(Boolean).join(" · ");
-  const action = row.excluded ? "Remove exclusion" : "Exclude";
+  const count = row.tracks === null ? "" : `${trackCountLabel(row.tracks)} ${row.tracks === 1 ? "track" : "tracks"}`;
+  const meta = [count, ownerLabel(row.owner), row.folder].filter(Boolean).join(" · ");
+  const action = row.excluded ? "Restore" : "Exclude";
 
   return (
-    <li className={checked ? "taste__row taste__row--selected" : "taste__row"}>
+    <li data-taste-uri={row.uri} className={checked ? "taste__row taste__row--selected" : "taste__row"}>
       <label className="taste__check">
         <input
           type="checkbox"
@@ -1442,12 +1450,12 @@ function PlaylistRowView({
       </label>
       <div className="taste__media">
         {compact ? null : row.image ? (
-          <img className="taste__cover" src={row.image} alt="" />
+          <img className="taste__cover" src={row.image} alt="" loading="lazy" width={44} height={44} />
         ) : (
-          <div className="taste__cover taste__cover--empty" aria-hidden="true" />
+          <div className="taste__cover taste__cover--empty" aria-hidden="true"><CoverIcon /></div>
         )}
         <div className="taste__main">
-          <button type="button" className="taste__name" title={row.name} onClick={() => openPlaylist(row.uri)}>
+          <button type="button" className="taste__name" title={[row.name, meta].filter(Boolean).join(" · ")} onClick={() => openPlaylist(row.uri)}>
             {row.name}
           </button>
           {!compact && meta ? (
@@ -1457,26 +1465,19 @@ function PlaylistRowView({
           ) : null}
         </div>
       </div>
-      <span className="taste__cell taste__cell--num taste__cell-tracks">{trackCountLabel(row.tracks)}</span>
-      <span className="taste__cell taste__cell-taste">
-        <span className={row.excluded ? "taste__status-pill taste__status-pill--warn" : "taste__status-pill"}>
-          <span className="taste__status-dot" aria-hidden="true" />
-          <span>{row.excluded ? "Excluded" : "Not excluded"}</span>
-        </span>
-      </span>
       <div className="taste__row-actions">
         <button
           type="button"
-          className={row.excluded ? "taste__btn taste__btn--row taste__btn--row-outline" : "taste__btn taste__btn--row taste__btn--primary"}
+          className={row.excluded ? "taste__btn taste__btn--row taste__btn--row-outline" : "taste__btn taste__btn--row"}
           disabled={locked}
           aria-label={
             row.excluded
-              ? `Remove exclusion for ${row.name}`
+              ? `Restore ${row.name} to your taste profile`
               : `Exclude ${row.name} from your taste profile`
           }
           onClick={() => onToggle(row.uri, row.excluded)}
         >
-          {pending ? "Working…" : action}
+          <MoveLabel excluded={row.excluded} pending={pending} />
         </button>
       </div>
       <MoreActionsMenu
@@ -1524,10 +1525,11 @@ function TrackRowView({
   onMenuClose: () => void;
 }) {
   const compact = display === "compact";
-  const action = row.excluded ? "Remove exclusion" : "Exclude";
-  const meta = row.artists || (row.detail === "unavailable" ? "Unavailable" : "");
+  const action = row.excluded ? "Restore" : "Exclude";
+  const meta = [row.artists || (row.detail === "unavailable" ? "Unavailable" : ""), row.album, formatDuration(row.durationMs),
+    row.excludedAt ? `Excluded ${formatDate(row.excludedAt)}` : ""].filter(Boolean).join(" · ");
   return (
-    <li className={checked ? "taste__row taste__row--selected" : "taste__row"}>
+    <li data-taste-uri={row.uri} className={checked ? "taste__row taste__row--selected" : "taste__row"}>
       <label className="taste__check">
         <input
           type="checkbox"
@@ -1539,12 +1541,12 @@ function TrackRowView({
       </label>
       <div className="taste__media">
         {compact ? null : row.image ? (
-          <img className="taste__cover" src={row.image} alt="" />
+          <img className="taste__cover" src={row.image} alt="" loading="lazy" width={44} height={44} />
         ) : (
-          <div className="taste__cover taste__cover--empty" aria-hidden="true" />
+          <div className="taste__cover taste__cover--empty" aria-hidden="true"><CoverIcon /></div>
         )}
         <div className="taste__main">
-          <button type="button" className="taste__name" title={row.name} onClick={() => openTrack(row.uri)}>
+          <button type="button" className="taste__name" title={[row.name, meta].filter(Boolean).join(" · ")} onClick={() => openTrack(row.uri)}>
             {row.name}
           </button>
           {!compact && meta ? (
@@ -1554,24 +1556,19 @@ function TrackRowView({
           ) : null}
         </div>
       </div>
-      <span className="taste__cell taste__cell-album" title={row.album}>
-        {row.album || "—"}
-      </span>
-      <span className="taste__cell taste__cell--num taste__cell-duration">{formatDuration(row.durationMs)}</span>
-      <span className="taste__cell taste__cell-added">{row.excludedAt ? formatDate(row.excludedAt) : "—"}</span>
       <div className="taste__row-actions">
         <button
           type="button"
           className={
             row.excluded
               ? "taste__btn taste__btn--row taste__btn--row-outline"
-              : "taste__btn taste__btn--row taste__btn--primary"
+              : "taste__btn taste__btn--row"
           }
           disabled={locked}
-          aria-label={row.excluded ? `Remove exclusion for ${row.name}` : `Exclude ${row.name} from your taste profile`}
+          aria-label={row.excluded ? `Restore ${row.name} to your taste profile` : `Exclude ${row.name} from your taste profile`}
           onClick={() => onToggle(row.uri, row.excluded)}
         >
-          {pending ? "Working…" : action}
+          <MoveLabel excluded={row.excluded} pending={pending} />
         </button>
       </div>
       <MoreActionsMenu
@@ -1667,28 +1664,20 @@ function SearchIcon() {
   );
 }
 
-function CheckIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="m5 12 5 5L20 7" />
-    </svg>
-  );
-}
-
-function MinusIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true">
-      <path d="M5 12h14" />
-    </svg>
-  );
-}
-
 function MoreIcon() {
   return (
     <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
       <circle cx="5" cy="12" r="1.8" />
       <circle cx="12" cy="12" r="1.8" />
       <circle cx="19" cy="12" r="1.8" />
+    </svg>
+  );
+}
+
+function CoverIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+      <path d="M4 8v8m5-13v18m5-13v8m5-11v14" />
     </svg>
   );
 }
